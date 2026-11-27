@@ -70,10 +70,20 @@ function criarRoteador(servicos) {
     resposta.status(201).json(estoque.cadastrarItem(requisicao.body)); // cria e devolve o item
   });
 
+  // edição de item (só Administrador)
+  roteador.put('/itens/:id', login, exigirPerfis(['Administrador']), (requisicao, resposta) => {
+    resposta.json(estoque.atualizarItem(requisicao.params.id, requisicao.body, requisicao.usuario)); // edita e devolve o item
+  });
+
   // exclusão de item, lotes e histórico (só Administrador, com senha)
   roteador.delete('/itens/:id', login, exigirPerfis(['Administrador']), (requisicao, resposta) => {
     autenticacao.validarSenha(requisicao.usuario, requisicao.body.senha); // confere a senha de quem está logado
-    resposta.json(estoque.excluirItem(requisicao.params.id)); // apaga item, lotes e movimentações
+    resposta.json(estoque.excluirItem(requisicao.params.id, requisicao.usuario)); // apaga item, lotes e movimentações
+  });
+
+  // histórico de correções e alterações (só Administrador)
+  roteador.get('/alteracoes', login, exigirPerfis(['Administrador']), (requisicao, resposta) => {
+    resposta.json(estoque.listarAlteracoes()); // devolve o histórico de alterações
   });
 
   // lotes com saldo de um item
@@ -84,6 +94,17 @@ function criarRoteador(servicos) {
   // lista de locais
   roteador.get('/locais', login, (requisicao, resposta) => {
     resposta.json(estoque.listarLocais()); // locais de armazenamento
+  });
+
+  // transferência de um lote entre locais
+  roteador.post('/transferencias', login, (requisicao, resposta) => {
+    const transferencia = { ...requisicao.body, usuario: requisicao.usuario }; // corpo + usuário do token
+    resposta.status(201).json(estoque.transferirLote(transferencia)); // move a quantidade pedida
+  });
+
+  // relatório de consumo e movimentações por período (só Administrador)
+  roteador.get('/relatorios', login, exigirPerfis(['Administrador']), (requisicao, resposta) => {
+    resposta.json(estoque.relatorio(requisicao.query.inicio, requisicao.query.fim)); // devolve o relatório
   });
 
   // entrada de lote; o usuário logado vem do token, nunca do corpo da requisição
@@ -103,9 +124,19 @@ function criarRoteador(servicos) {
     resposta.json(estoque.listarPendentes(requisicao.usuario)); // pendentes conforme o perfil
   });
 
-  // confirma uma saída
+  // confirma uma saída, com a quantidade conferida e a justificativa de divergência
   roteador.post('/movimentacoes/:id/confirmar', login, (requisicao, resposta) => {
-    resposta.json(estoque.confirmarSaida(requisicao.params.id, requisicao.usuario)); // confirma a saída
+    resposta.json(estoque.confirmarSaida(requisicao.params.id, requisicao.usuario, requisicao.body)); // confirma a saída
+  });
+
+  // prescreve e confirma um medicamento (só Médico)
+  roteador.post('/movimentacoes/:id/prescrever', login, (requisicao, resposta) => {
+    resposta.json(estoque.prescreverSaida(requisicao.params.id, requisicao.usuario, requisicao.body)); // registra a prescrição
+  });
+
+  // devolve itens de uma saída confirmada
+  roteador.post('/movimentacoes/:id/devolver', login, (requisicao, resposta) => {
+    resposta.status(201).json(estoque.devolverItens(requisicao.params.id, requisicao.usuario, requisicao.body)); // registra a devolução
   });
 
   // recusa uma saída, com motivo
@@ -120,7 +151,7 @@ function criarRoteador(servicos) {
 
   // histórico, com busca opcional
   roteador.get('/movimentacoes', login, (requisicao, resposta) => {
-    resposta.json(estoque.listarMovimentacoes(requisicao.query.busca || '')); // busca vazia devolve tudo
+    resposta.json(estoque.listarMovimentacoes(requisicao.query.busca || '', requisicao.usuario)); // busca vazia devolve tudo
   });
 
   // leitura de receita: texto + sugestões de itens do estoque

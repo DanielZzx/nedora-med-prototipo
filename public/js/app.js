@@ -6,8 +6,10 @@ import desenharPainel from './telas/painel.js'; // tela do painel
 import desenharItens from './telas/itens.js'; // tela de itens
 import desenharEntrada from './telas/entrada.js'; // tela de entrada
 import desenharSaida from './telas/saida.js'; // tela de saída (com leitura de receita)
+import desenharTransferencia from './telas/transferencia.js'; // tela de transferência entre locais
 import desenharPendencias from './telas/pendencias.js'; // tela de confirmação
 import desenharHistorico from './telas/historico.js'; // tela de histórico
+import desenharRelatorios from './telas/relatorios.js'; // tela de relatórios (só Administrador)
 import desenharUsuarios from './telas/usuarios.js'; // tela de usuários (só Administrador)
 
 // Lista das telas do menu: chave interna, texto do botão, função que desenha a tela
@@ -17,8 +19,10 @@ const TELAS = [
   { chave: 'itens', rotulo: 'Itens e lotes', desenhar: desenharItens },
   { chave: 'entrada', rotulo: 'Entrada', desenhar: desenharEntrada },
   { chave: 'saida', rotulo: 'Saída', desenhar: desenharSaida },
+  { chave: 'transferencia', rotulo: 'Transferência', desenhar: desenharTransferencia },
   { chave: 'pendencias', rotulo: 'Pendências', desenhar: desenharPendencias },
   { chave: 'historico', rotulo: 'Histórico', desenhar: desenharHistorico },
+  { chave: 'relatorios', rotulo: 'Relatórios', desenhar: desenharRelatorios, perfis: ['Administrador'] },
   { chave: 'usuarios', rotulo: 'Usuários', desenhar: desenharUsuarios, perfis: ['Administrador'] },
 ];
 

@@ -90,7 +90,7 @@ export function criarCaixa(titulo) {
 
 // Abre um diálogo nativo para pedir um motivo (ou só confirmar) e executar uma ação após a confirmação.
 // Devolve true quando a ação termina com sucesso e false quando o usuário cancela.
-export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao = 'Confirmar', aviso = 'Esta ação não pode ser desfeita.', exigirMotivo = true, exigirSenha = false, rotuloSenha = 'Senha do Administrador', aoConfirmar }) {
+export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao = 'Confirmar', aviso = 'Esta ação não pode ser desfeita.', exigirMotivo = true, exigirSenha = false, rotuloSenha = 'Senha do Administrador', exigirQuantidade = false, rotuloQuantidade = 'Quantidade', valorQuantidade = '', minimoQuantidade = 0, maximoQuantidade = null, camposExtras = [], aoConfirmar }) {
   return new Promise(resolver => { // a promessa termina quando o diálogo fechar
     const dialogo = criarElemento('dialog', 'dialogo'); // elemento nativo de diálogo
     dialogo.setAttribute('aria-label', titulo); // nome acessível do diálogo
@@ -134,6 +134,35 @@ export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao
       formulario.appendChild(rotuloCampoSenha); // coloca o campo no formulário
     }
 
+    let campoQuantidade = null; // campo de quantidade; fica nulo quando a ação não pede
+    if (exigirQuantidade) { // só pede quantidade quando a ação exige
+      const rotuloCampoQuantidade = criarElemento('label', '', rotuloQuantidade); // rótulo do campo
+      campoQuantidade = criarElemento('input'); // campo numérico
+      campoQuantidade.type = 'number'; // aceita só números
+      campoQuantidade.min = String(minimoQuantidade); // limite inferior
+      if (maximoQuantidade !== null) campoQuantidade.max = String(maximoQuantidade); // limite superior, quando houver
+      campoQuantidade.value = String(valorQuantidade); // valor inicial sugerido
+      campoQuantidade.required = true; // quantidade obrigatória
+      rotuloCampoQuantidade.appendChild(campoQuantidade); // coloca o campo dentro do rótulo
+      formulario.appendChild(rotuloCampoQuantidade); // coloca o rótulo no formulário
+    }
+
+    const camposExtra = []; // campos adicionais pedidos pelo chamador (ex.: dose, via, frequência)
+    camposExtras.forEach(extra => { // para cada campo adicional...
+      const rotuloExtra = criarElemento('label', '', extra.rotulo); // rótulo do campo
+      const entrada = criarElemento('input'); // campo de texto
+      entrada.type = extra.tipo || 'text'; // tipo informado, texto por padrão
+      if (extra.placeholder) entrada.placeholder = extra.placeholder; // dica dentro do campo
+      if (extra.valor !== undefined) entrada.value = extra.valor; // valor inicial, quando houver
+      entrada.required = Boolean(extra.obrigatorio); // obrigatório, quando pedido
+      if (extra.min !== undefined) entrada.min = String(extra.min); // limite inferior numérico
+      if (extra.max !== undefined) entrada.max = String(extra.max); // limite superior numérico
+      rotuloExtra.appendChild(entrada); // coloca o campo dentro do rótulo
+      formulario.appendChild(rotuloExtra); // coloca o rótulo no formulário
+      camposExtra.push({ definicao: extra, elemento: entrada }); // guarda para ler depois
+      entrada.addEventListener('input', aoDigitar); // libera o botão ao digitar
+    });
+
     const acoes = criarElemento('div', 'botoes dialogo-acoes'); // área dos botões
     const cancelar = criarElemento('button', 'botao pequeno secundario', 'Cancelar'); // botão cancelar
     cancelar.type = 'button'; // não envia o formulário
@@ -142,7 +171,12 @@ export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao
     function camposPreenchidos() { // diz se os campos obrigatórios já foram preenchidos
       const motivoOk = !exigirMotivo || (campo && campo.value.trim() !== ''); // motivo, quando obrigatório
       const senhaOk = !exigirSenha || (campoSenha && campoSenha.value !== ''); // senha, quando obrigatória
-      return motivoOk && senhaOk; // só libera quando tudo estiver preenchido
+      const quantidadeOk = !exigirQuantidade || (campoQuantidade && campoQuantidade.value !== '' && // quantidade, quando obrigatória
+        Number(campoQuantidade.value) >= minimoQuantidade && // respeita o mínimo
+        (maximoQuantidade === null || Number(campoQuantidade.value) <= maximoQuantidade)); // e o máximo, quando houver
+      const extrasOk = camposExtra.every(({ definicao, elemento }) => // campos adicionais obrigatórios
+        !definicao.obrigatorio || elemento.value.trim() !== ''); // precisam estar preenchidos
+      return motivoOk && senhaOk && quantidadeOk && extrasOk; // só libera quando tudo estiver preenchido
     }
     confirmar.disabled = !camposPreenchidos(); // começa bloqueado se houver campo obrigatório vazio
     acoes.append(cancelar, confirmar); // junta os botões
@@ -165,6 +199,7 @@ export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao
     }
     if (campo) campo.addEventListener('input', aoDigitar); // alteração no motivo
     if (campoSenha) campoSenha.addEventListener('input', aoDigitar); // alteração na senha
+    if (campoQuantidade) campoQuantidade.addEventListener('input', aoDigitar); // alteração na quantidade
 
     cancelar.addEventListener('click', () => { // ao clicar em cancelar...
       if (!enviando) fechar(false); // fecha sem enviar
@@ -174,12 +209,15 @@ export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao
       evento.preventDefault(); // impede o envio padrão do formulário
       const motivo = campo ? campo.value.trim() : ''; // lê o motivo sem espaços nas pontas
       const senha = campoSenha ? campoSenha.value : ''; // lê a senha, quando houver
+      const quantidade = campoQuantidade ? campoQuantidade.value : ''; // lê a quantidade, quando houver
+      const extras = Object.fromEntries(camposExtra.map(({ definicao, elemento }) => // lê os campos adicionais
+        [definicao.nome, elemento.value.trim()])); // um valor por campo
       if (!camposPreenchidos() || enviando) return; // campos obrigatórios vazios ou já enviando: não faz nada
       enviando = true; // marca o envio em andamento
       confirmar.disabled = true; // evita clique duplo
       cancelar.disabled = true; // evita cancelar durante o envio
       try {
-        await aoConfirmar(motivo, senha); // executa a ação passada pelo chamador
+        await aoConfirmar(motivo, senha, quantidade, extras); // executa a ação passada pelo chamador
         fechar(true); // ação concluída: fecha com sucesso
       } catch (falha) {
         erro.textContent = falha?.message || 'Erro ao concluir a ação.'; // mostra a mensagem do servidor
@@ -187,7 +225,7 @@ export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao
         enviando = false; // libera um novo envio
         confirmar.disabled = false; // reabilita o botão confirmar
         cancelar.disabled = false; // reabilita o botão cancelar
-        (campo || campoSenha)?.focus(); // devolve o foco ao primeiro campo, se houver
+        (campo || campoSenha || campoQuantidade || camposExtra[0]?.elemento)?.focus(); // devolve o foco ao primeiro campo
       }
     });
 
@@ -202,6 +240,15 @@ export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao
 
     document.body.appendChild(dialogo); // coloca o diálogo na página
     dialogo.showModal(); // abre como modal
-    (campo || campoSenha)?.focus(); // foco inicial no primeiro campo, se houver
+    (campo || campoSenha || campoQuantidade || camposExtra[0]?.elemento)?.focus(); // foco inicial no primeiro campo
   });
+}
+
+// Deixa o texto em minúsculas e sem acentos, para buscas que ignoram acentuação
+export function normalizarTexto(valor) {
+  return String(valor || '')
+    .normalize('NFD') // separa letra e acento
+    .replace(/\p{Diacritic}/gu, '') // remove os acentos
+    .toLowerCase() // tudo em minúsculas
+    .trim(); // tira espaços das pontas
 }

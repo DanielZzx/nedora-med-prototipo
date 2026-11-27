@@ -46,6 +46,8 @@ function criarDadosIniciais() {
       { id: 'l-gaz-1', itemId: 'i-gaze', numero: 'GAZ-007', validade: somarDias(hoje, 400), localId: 'loc-almox', quantidade: 8 },
     ],
 
+    alteracoes: [], // histórico de correções e alterações (RN013)
+
     movimentacoes: [
       { // uma saída pendente de dipirona, para aparecer na tela de confirmação
         id: 'm-1', data: new Date().toISOString(), tipo: 'Saída', itemId: 'i-dipirona', loteId: 'l-dip-1',

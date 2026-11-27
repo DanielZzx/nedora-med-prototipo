@@ -15,17 +15,22 @@ export default async function desenharSaida(area) {
   const formulario = criarElemento('form', 'formulario');
   formulario.innerHTML = `
     <label>Item <select name="itemId" required></select></label>
-    <label>Lote <select name="numeroLote"></select></label>
+    <label>Lote <select name="loteId"></select></label>
     <p class="nota">No automático, sai primeiro o lote que vence antes (FEFO). Lotes vencidos ficam bloqueados.</p>
     <div class="duas-colunas">
       <label>Quantidade <input name="quantidade" type="number" min="1" required></label>
       <label>Destino ou motivo <input name="destino" required></label>
     </div>
+    <div class="duas-colunas">
+      <label>Atendimento (opcional) <input name="atendimento" placeholder="Ex.: AT-2026-001"></label>
+      <label>Paciente (identificação sintética) <input name="paciente" placeholder="Ex.: Paciente A"></label>
+    </div>
+    <p class="nota">Use apenas identificações sintéticas de paciente; não digite dados pessoais reais.</p>
     <div class="botoes"><button class="botao" type="submit">Registrar saída</button></div>`;
   caixaSaida.appendChild(formulario); // coloca o formulário na caixa
 
   const selectItem = formulario.querySelector('[name="itemId"]'); // select do item
-  const selectLote = formulario.querySelector('[name="numeroLote"]'); // select do lote
+  const selectLote = formulario.querySelector('[name="loteId"]'); // select do lote
   const campoQuantidade = formulario.querySelector('[name="quantidade"]'); // campo da quantidade
   const areaLotes = criarElemento('div'); // área onde aparece a tabela de lotes
   caixaSaida.appendChild(areaLotes); // mostra a área
@@ -39,18 +44,18 @@ export default async function desenharSaida(area) {
       return;
     }
     const lotes = await chamarApi('GET', `/api/itens/${selectItem.value}/lotes`); // lotes com saldo do item
-    const utilizaveis = lotes.filter(lote => lote.situacao.tipo !== 'critico'); // vencidos não podem sair
+    const utilizaveis = lotes.filter(lote => lote.situacao.tipo !== 'critico' && lote.disponivel > 0); // vencidos e reservados não podem sair
     preencherSelect(selectLote, utilizaveis.map(lote => ({
-      valor: lote.numero,
-      texto: `${lote.numero} · vence ${formatarData(lote.validade)} · ${lote.local} · ${lote.quantidade} un.`,
+      valor: lote.id, // id do lote evita confusão quando o mesmo número está em locais diferentes
+      texto: `${lote.numero} · vence ${formatarData(lote.validade)} · ${lote.local} · ${lote.disponivel} disp.`,
     })), 'Automático (FEFO)');
     areaLotes.appendChild(criarTabela(
-      ['Lote', 'Validade', 'Local', 'Qtd.', 'Situação'],
+      ['Lote', 'Validade', 'Local', 'Disponível', 'Situação'],
       lotes.map(lote => [
         lote.numero,
         formatarData(lote.validade),
         lote.local,
-        lote.quantidade,
+        lote.disponivel, // desconta o que já está reservado por saídas pendentes
         criarEtiqueta(lote.situacao.texto, lote.situacao.tipo),
       ]),
     ));

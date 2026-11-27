@@ -20,6 +20,19 @@ class Banco { // classe que representa o banco simulado
     return JSON.parse(conteudo); // transforma o texto em objeto
   }
 
+  // Garante que tabelas novas existam em bancos criados por versões anteriores
+  garantirTabelas(nomes) { // recebe a lista de tabelas que precisam existir
+    let mudou = false; // indica se algo foi criado agora
+    nomes.forEach(nome => { // percorre as tabelas pedidas
+      if (!Array.isArray(this.dados[nome])) { // a tabela ainda não existe no arquivo
+        this.dados[nome] = []; // cria vazia
+        mudou = true; // marca que o arquivo precisa ser regravado
+      }
+    });
+    if (mudou) this.salvar(); // grava só quando criou alguma tabela
+    return this; // permite encadear chamadas
+  }
+
   salvar() { // grava todas as tabelas no arquivo
     fs.mkdirSync(path.dirname(this.caminhoArquivo), { recursive: true }); // cria a pasta dados se ela não existir
     fs.writeFileSync(this.caminhoArquivo, JSON.stringify(this.dados, null, 2)); // grava em JSON legível
