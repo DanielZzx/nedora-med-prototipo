@@ -52,7 +52,8 @@ function criarDadosIniciais() {
       { // uma saída pendente de dipirona, para aparecer na tela de confirmação
         id: 'm-1', data: new Date().toISOString(), tipo: 'Saída', itemId: 'i-dipirona', loteId: 'l-dip-1',
         numeroLote: 'DIP-001', quantidade: 5, origem: 'Almoxarifado', destino: 'Procedimento',
-        responsavelId: 'u-bruno', situacao: 'Pendente', confirmadoPorId: null, motivo: null,
+        responsavelId: 'u-marcos', situacao: 'Pendente', confirmadoPorId: null, motivo: null,
+        prescricao: { dose: '500 mg', via: 'Oral', frequencia: 'A cada 6 horas', medicoId: 'u-marcos', data: new Date().toISOString() },
       },
     ],
   };

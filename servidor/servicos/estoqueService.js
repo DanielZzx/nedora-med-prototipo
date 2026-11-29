@@ -41,6 +41,16 @@ class EstoqueService { // serviço que concentra as regras do estoque
     return Math.max(0, lote.quantidade - this.quantidadeReservada(lote.id)); // nunca fica negativo
   }
 
+  // Limite da conferência: o que sobra no lote além das reservas das outras saídas
+  maximoConferir(mov) { // pode conferir mais do que foi pedido, sem pegar o que é de outra saída
+    const lote = this.banco.buscarPorId('lotes', mov.loteId); // lote reservado por esta saída
+    if (!lote) return mov.quantidade; // sem lote, não amplia o limite
+    const outrasReservas = this.banco.listar('movimentacoes') // saídas pendentes do mesmo lote
+      .filter(outra => outra.situacao === 'Pendente' && outra.loteId === lote.id && outra.id !== mov.id)
+      .reduce((total, outra) => total + outra.quantidade, 0); // soma o que está reservado para as outras
+    return Math.max(mov.quantidade, lote.quantidade - outrasReservas); // sempre permite o que foi pedido
+  }
+
   // Lotes que podem receber uma nova saída: com saldo, não vencidos e com quantidade livre
   lotesDisponiveis(itemId) { // lotes utilizáveis e sem reserva total
     const hoje = hojeISO(); // data de hoje
@@ -60,9 +70,9 @@ class EstoqueService { // serviço que concentra as regras do estoque
     return { texto: 'Normal', tipo: 'ok' }; // situação normal
   }
 
-  perfisQueConfirmam(item) { // quais perfis podem confirmar a retirada deste item
-    if (item.categoria === 'Medicamento') return ['Médico']; // medicamento: só o médico
-    return ['Técnico de enfermagem', 'Enfermeiro']; // material: técnico ou enfermeiro
+  perfisQueConfirmam() { // quais perfis podem confirmar a retirada (administração)
+    // Quem administra/entrega confirma a saída; a prescrição é registrada antes, no pedido da saída.
+    return ['Técnico de enfermagem', 'Enfermeiro']; // enfermagem confirma medicamentos e materiais
   }
 
   nomeDoItem(itemId) { // nome de um item pelo id
@@ -278,7 +288,7 @@ class EstoqueService { // serviço que concentra as regras do estoque
     return this.registrarMovimentacao({ tipo: 'Entrada', item, lote, quantidade: qtd, origem: 'Fornecedor', destino: local.nome, usuario, situacao: 'Concluída' }); // registra no histórico
   }
 
-  registrarSaida({ itemId, numeroLote, loteId, quantidade, destino, atendimento, paciente, usuario }) { // registra a retirada; a baixa só ocorre na confirmação (RN006)
+  registrarSaida({ itemId, numeroLote, loteId, quantidade, destino, atendimento, paciente, dose, via, frequencia, usuario }) { // registra a retirada; a baixa só ocorre na confirmação (RN006)
     const item = this.banco.buscarPorId('itens', itemId); // procura o item
     const qtd = Number(quantidade); // converte a quantidade
     const destinoLimpo = String(destino || '').trim(); // destino sem espaços
@@ -288,6 +298,20 @@ class EstoqueService { // serviço que concentra as regras do estoque
     if (!item) throw new ErroRegra('Escolha um item.'); // item obrigatório
     if (!Number.isInteger(qtd) || qtd <= 0) throw new ErroRegra('A quantidade deve ser um número inteiro maior que zero.'); // quantidade válida
     if (!destinoLimpo) throw new ErroRegra('Informe o destino ou o motivo.'); // destino obrigatório
+
+    let prescricao = null; // prescrição que origina a saída (RF019/RN014)
+    if (item.categoria === 'Medicamento') { // medicamento só sai com prescrição registrada
+      if (usuario.perfil !== 'Médico') { // a prescrição é um ato do médico
+        throw new ErroRegra('Somente o Médico pode registrar a saída de um medicamento, com a prescrição.', 403);
+      }
+      const doseLimpa = String(dose || '').trim(); // dose prescrita
+      const viaLimpa = String(via || '').trim(); // via de administração
+      const frequenciaLimpa = String(frequencia || '').trim(); // frequência
+      if (!doseLimpa || !viaLimpa || !frequenciaLimpa) {
+        throw new ErroRegra('Informe a dose, a via e a frequência da prescrição.'); // campos obrigatórios
+      }
+      prescricao = { dose: doseLimpa, via: viaLimpa, frequencia: frequenciaLimpa, medicoId: usuario.id, data: new Date().toISOString() };
+    }
 
     let lotes = this.lotesDisponiveis(itemId); // lotes na ordem FEFO, sem vencidos e sem o que já está reservado
     if (loteId) { // o usuário escolheu um lote específico pelo id
@@ -313,7 +337,7 @@ class EstoqueService { // serviço que concentra as regras do estoque
       movimentacoes.push(this.registrarMovimentacao({ // registra a saída pendente deste lote
         tipo: 'Saída', item, lote, quantidade: retirada,
         origem: this.nomeDoLocal(lote.localId), destino: destinoLimpo, usuario, situacao: 'Pendente',
-        extras: { atendimento: atendimentoLimpo, paciente: pacienteLimpo }, // guarda o atendimento e o paciente sintético
+        extras: { atendimento: atendimentoLimpo, paciente: pacienteLimpo, prescricao }, // guarda atendimento, paciente e prescrição
       }));
     }
     return movimentacoes; // devolve as saídas criadas
@@ -339,16 +363,14 @@ class EstoqueService { // serviço que concentra as regras do estoque
     const item = this.banco.buscarPorId('itens', mov.itemId); // item da movimentação
     if (!item) throw new ErroRegra('Item da movimentação não encontrado.', 409); // dado inconsistente
 
-    // RN014/RF019: medicamento só é confirmado com prescrição registrada pelo médico
-    if (item.categoria === 'Medicamento' && !mov.prescricao) {
-      throw new ErroRegra('Medicamento exige prescrição do médico antes da confirmação.', 409);
-    }
+    // A prescrição de medicamento já foi registrada quando a saída foi pedida pelo médico (RF019/RN014).
 
     const conferida = dados.quantidadeConferida === undefined || dados.quantidadeConferida === null || dados.quantidadeConferida === ''
       ? mov.quantidade // sem conferência informada, considera a quantidade solicitada
       : Number(dados.quantidadeConferida); // usa a quantidade conferida
-    if (!Number.isInteger(conferida) || conferida < 0 || conferida > mov.quantidade) {
-      throw new ErroRegra(`A quantidade conferida deve ser um número inteiro entre 0 e ${mov.quantidade}.`);
+    const maximo = this.maximoConferir(mov); // pode conferir menos ou mais que o pedido, até o disponível do lote
+    if (!Number.isInteger(conferida) || conferida < 0 || conferida > maximo) {
+      throw new ErroRegra(`A quantidade conferida deve ser um número inteiro entre 0 e ${maximo}.`);
     }
 
     const justificativa = String(dados.justificativa ?? mov.justificativa ?? '').trim(); // explica divergências (RF016)
@@ -387,35 +409,6 @@ class EstoqueService { // serviço que concentra as regras do estoque
     }
 
     return confirmada; // devolve a movimentação atualizada
-  }
-
-  prescreverSaida(movimentacaoId, usuario, dados = {}) { // RF019/RN014: médico prescreve e confirma o medicamento
-    if (usuario.perfil !== 'Médico') {
-      throw new ErroRegra('Somente o Médico pode registrar a prescrição.', 403); // prescrição é exclusiva do médico
-    }
-
-    const mov = this.buscarSaidaPendente(movimentacaoId, usuario); // valida se ainda está pendente
-    const item = this.banco.buscarPorId('itens', mov.itemId); // item da saída
-    if (!item) throw new ErroRegra('Item da movimentação não encontrado.', 409); // dado inconsistente
-    if (item.categoria !== 'Medicamento') {
-      throw new ErroRegra('A prescrição se aplica somente a medicamentos. Materiais usam a confirmação comum.', 400);
-    }
-
-    const dose = String(dados.dose || '').trim(); // dose prescrita
-    const via = String(dados.via || '').trim(); // via de administração
-    const frequencia = String(dados.frequencia || '').trim(); // frequência
-    if (!dose || !via || !frequencia) {
-      throw new ErroRegra('Informe a dose, a via e a frequência da prescrição.'); // campos obrigatórios
-    }
-
-    this.banco.atualizar('movimentacoes', mov.id, { // guarda a prescrição no próprio pedido
-      prescricao: { dose, via, frequencia, medicoId: usuario.id, data: new Date().toISOString() },
-    });
-
-    return this.confirmarSaida(mov.id, usuario, { // finalizar a prescrição confirma a retirada
-      quantidadeConferida: dados.quantidadeConferida,
-      justificativa: dados.justificativa,
-    });
   }
 
   recusarSaida(movimentacaoId, motivo, usuario) { // recusa a retirada; nada é baixado, então não há o que devolver
@@ -635,6 +628,7 @@ class EstoqueService { // serviço que concentra as regras do estoque
       quantidadeConferida: conferida, // quantidade conferida na retirada (RF016)
       justificativa: mov.justificativa || null, // justificativa da divergência (RF016)
       prescricao: mov.prescricao || null, // prescrição do médico (RF019)
+      prescritoPorNome: mov.prescricao ? this.nomeDoUsuario(mov.prescricao.medicoId) : null, // nome de quem prescreveu
       devolucaoDeMovimentacaoId: mov.devolucaoDeMovimentacaoId || null, // saída de origem da devolução
       quantidadeDevolvida: devolvida, // quanto já voltou
       restanteDevolver, // quanto ainda pode voltar
@@ -665,6 +659,7 @@ class EstoqueService { // serviço que concentra as regras do estoque
           categoria: item ? item.categoria : null, // a tela usa para pedir prescrição quando for medicamento
           perfisQueConfirmam: permitidos,
           podeConfirmar: permitidos.includes(usuario.perfil), // true ou false para este usuário
+          maximoConferir: this.maximoConferir(mov), // limite do campo de quantidade conferida
         };
       });
   }

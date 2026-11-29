@@ -8,8 +8,12 @@ export default async function desenharPendencias(area) {
   const caixa = criarCaixa('Saídas aguardando confirmação'); // caixa com título
   area.appendChild(caixa); // mostra a caixa
 
-  // Confirma uma retirada de material, conferindo a quantidade (RF016)
+  // Confirma a retirada (administração), conferindo a quantidade (RF016)
   async function confirmarRetirada(mov) {
+    const prescricao = mov.prescricao // medicamento traz a prescrição registrada pelo médico
+      ? [`Prescrição: ${mov.prescricao.dose} · ${mov.prescricao.via} · ${mov.prescricao.frequencia}`,
+         `Prescrita por ${mov.prescritoPorNome || '—'}`]
+      : []; // material não tem prescrição
     const confirmou = await pedirMotivo({ // abre o diálogo de conferência
       titulo: 'Confirmar retirada', // título do diálogo
       linhas: [ // resumo da saída escolhida
@@ -17,15 +21,17 @@ export default async function desenharPendencias(area) {
         `Lote: ${mov.numeroLote} · Quantidade solicitada: ${mov.quantidade}`,
         `Destino: ${mov.destino}`,
         `Solicitada em ${formatarDataHora(mov.data)} por ${mov.responsavelNome}`,
+        ...prescricao, // dose, via, frequência e quem prescreveu
       ],
-      rotulo: 'Justificativa da conferência', // explica divergências
+      rotulo: 'Justificativa da divergência', // só aparece se a quantidade conferida for diferente
+      motivoAoDivergir: true, // a confirmação normal não pede justificativa
       textoBotao: 'Confirmar retirada', // texto do botão principal
-      aviso: 'A baixa no estoque acontece agora. Se a quantidade conferida for diferente, explique o motivo.', // aviso fixo
+      aviso: 'A baixa no estoque acontece agora. Você pode conferir menos ou mais que o solicitado, até o disponível do lote; se for diferente, explique o motivo.', // aviso fixo
       exigirQuantidade: true, // RF016: quantidade conferida
       rotuloQuantidade: 'Quantidade conferida', // rótulo do campo
       valorQuantidade: mov.quantidade, // começa com a quantidade solicitada
       minimoQuantidade: 0, // pode conferir zero
-      maximoQuantidade: mov.quantidade, // não confere mais do que foi pedido
+      maximoQuantidade: mov.maximoConferir ?? mov.quantidade, // até o disponível do lote, que pode ser maior que o pedido
       aoConfirmar: (motivo, _senha, quantidade) => chamarApi('POST', `/api/movimentacoes/${mov.id}/confirmar`, {
         quantidadeConferida: Number(quantidade), // quantidade realmente retirada
         justificativa: motivo, // motivo da divergência
@@ -36,50 +42,13 @@ export default async function desenharPendencias(area) {
     await atualizarLista(); // atualiza a tabela
   }
 
-  // Médico prescreve o medicamento e confirma a retirada (RF019 / RN014)
-  async function prescreverMedicamento(mov) {
-    const prescreveu = await pedirMotivo({ // abre o diálogo de prescrição
-      titulo: 'Prescrever e confirmar', // título do diálogo
-      linhas: [ // resumo da saída escolhida
-        `Medicamento: ${mov.itemNome}`,
-        `Lote: ${mov.numeroLote} · Quantidade solicitada: ${mov.quantidade}`,
-        `Destino: ${mov.destino}`,
-        `Solicitada em ${formatarDataHora(mov.data)} por ${mov.responsavelNome}`,
-      ],
-      rotulo: 'Justificativa da conferência', // explica divergências
-      textoBotao: 'Prescrever e confirmar', // texto do botão principal
-      aviso: 'A prescrição é exclusiva do médico. Finalizar confirma a retirada e baixa o estoque.', // aviso fixo
-      exigirQuantidade: true, // RF016: quantidade conferida
-      rotuloQuantidade: 'Quantidade conferida', // rótulo do campo
-      valorQuantidade: mov.quantidade, // começa com a quantidade solicitada
-      minimoQuantidade: 0, // pode conferir zero
-      maximoQuantidade: mov.quantidade, // não confere mais do que foi pedido
-      camposExtras: [ // RN014: dados da prescrição
-        { nome: 'dose', rotulo: 'Dose', obrigatorio: true, placeholder: 'Ex.: 500 mg' },
-        { nome: 'via', rotulo: 'Via de administração', obrigatorio: true, placeholder: 'Ex.: Oral' },
-        { nome: 'frequencia', rotulo: 'Frequência', obrigatorio: true, placeholder: 'Ex.: A cada 6 horas' },
-      ],
-      aoConfirmar: (motivo, _senha, quantidade, extras) => chamarApi('POST', `/api/movimentacoes/${mov.id}/prescrever`, {
-        dose: extras.dose, // dose prescrita
-        via: extras.via, // via de administração
-        frequencia: extras.frequencia, // frequência
-        quantidadeConferida: Number(quantidade), // quantidade conferida
-        justificativa: motivo, // motivo da divergência, quando houver
-      }),
-    });
-    if (!prescreveu) return; // o usuário cancelou
-    mostrarAviso(caixa, 'Prescrição registrada e retirada confirmada.', 'ok'); // confirma para o usuário
-    await atualizarLista(); // atualiza a tabela
-  }
-
   // Cria os botões de decisão de uma linha
   function criarBotoesAcao(mov) {
     const grupo = criarElemento('div', 'botoes'); // área com os dois botões
-    const ehMedicamento = mov.categoria === 'Medicamento'; // medicamento exige prescrição
-    const botaoConfirmar = criarElemento('button', 'botao pequeno', ehMedicamento ? 'Prescrever e confirmar' : 'Confirmar'); // botão principal
+    const botaoConfirmar = criarElemento('button', 'botao pequeno', 'Confirmar'); // botão principal
     botaoConfirmar.type = 'button'; // não envia formulário
     botaoConfirmar.addEventListener('click', () => { // ao clicar no botão principal...
-      (ehMedicamento ? prescreverMedicamento(mov) : confirmarRetirada(mov)) // medicamento prescreve; material confere
+      confirmarRetirada(mov) // confere a quantidade e baixa o estoque
         .catch(erro => mostrarAviso(caixa, erro.message, 'erro')); // mostra erro, se houver
     });
     const botaoRecusar = criarElemento('button', 'botao pequeno secundario', 'Recusar'); // botão recusar
@@ -95,7 +64,7 @@ export default async function desenharPendencias(area) {
         ],
         rotulo: 'Motivo da recusa', // rótulo do campo
         textoBotao: 'Confirmar recusa', // texto do botão principal
-        aviso: 'A saída será cancelada e a reserva de estoque será liberada.', // aviso fixo
+        aviso: 'A saída será cancelada, a reserva de estoque será liberada e ficará registrado que não houve administração.', // aviso fixo
         aoConfirmar: motivo => chamarApi('POST', `/api/movimentacoes/${mov.id}/recusar`, { motivo }), // recusa a saída
       });
       if (!recusou) return; // o usuário cancelou
@@ -110,6 +79,16 @@ export default async function desenharPendencias(area) {
     return grupo; // devolve o grupo
   }
 
+  // Mostra o item e, para medicamento, a prescrição logo abaixo
+  function itemComPrescricao(mov) {
+    const bloco = criarElemento('div'); // nome do item e prescrição juntos
+    bloco.appendChild(criarElemento('div', '', mov.itemNome)); // nome do item
+    if (mov.prescricao) { // medicamento traz dose, via e frequência
+      bloco.appendChild(criarElemento('div', 'nota', `${mov.prescricao.dose} · ${mov.prescricao.via} · ${mov.prescricao.frequencia}`));
+    }
+    return bloco; // devolve o bloco pronto para a célula
+  }
+
   // Busca as pendências e redesenha a tabela
   async function atualizarLista() {
     const pendentes = await chamarApi('GET', '/api/saidas/pendentes'); // pede as saídas pendentes
@@ -118,13 +97,13 @@ export default async function desenharPendencias(area) {
       ['Data e hora', 'Item', 'Lote', 'Qtd.', 'Destino', 'Atendimento / paciente', 'Solicitado por', 'Quem confirma', 'Ação'],
       pendentes.map(mov => [
         formatarDataHora(mov.data),
-        mov.itemNome,
+        itemComPrescricao(mov), // item com a prescrição, quando houver
         mov.numeroLote,
         mov.quantidade,
         mov.destino,
         [mov.atendimento, mov.paciente].filter(Boolean).join(' · ') || '—', // vínculo com o atendimento (RF005)
         mov.responsavelNome,
-        mov.perfisQueConfirmam.join(' ou '), // mostra quem pode confirmar
+        'Enfermagem', // quem confirma a administração/retirada
         mov.podeConfirmar ? criarBotoesAcao(mov) : criarEtiqueta('Sem permissão', 'alerta'), // botões só para quem pode
       ]),
     ));

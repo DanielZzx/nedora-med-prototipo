@@ -154,7 +154,7 @@ export default async function desenharItens(area, usuario) {
   }
 
   // Formulário de cadastro (o HTML aqui é fixo, sem dados do usuário)
-  const formulario = criarElemento('form', 'formulario');
+  const formulario = criarElemento('form', 'formulario formulario-item'); // campos mais compactos
   formulario.innerHTML = `
     <label>Nome do item <input name="nome" required></label>
     <label>Categoria

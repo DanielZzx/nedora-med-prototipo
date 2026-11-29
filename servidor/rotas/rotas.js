@@ -129,11 +129,6 @@ function criarRoteador(servicos) {
     resposta.json(estoque.confirmarSaida(requisicao.params.id, requisicao.usuario, requisicao.body)); // confirma a saída
   });
 
-  // prescreve e confirma um medicamento (só Médico)
-  roteador.post('/movimentacoes/:id/prescrever', login, (requisicao, resposta) => {
-    resposta.json(estoque.prescreverSaida(requisicao.params.id, requisicao.usuario, requisicao.body)); // registra a prescrição
-  });
-
   // devolve itens de uma saída confirmada
   roteador.post('/movimentacoes/:id/devolver', login, (requisicao, resposta) => {
     resposta.status(201).json(estoque.devolverItens(requisicao.params.id, requisicao.usuario, requisicao.body)); // registra a devolução
