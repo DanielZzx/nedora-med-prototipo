@@ -17,6 +17,7 @@ const LIMITE_CORPO = 7 * 1024 * 1024; // tamanho máximo do corpo da requisiçã
 
 // Cria o banco e os serviços uma única vez, e todos usam o mesmo banco
 const banco = new Banco(CAMINHO_BANCO, criarDadosIniciais);
+banco.garantirTabelas(['alteracoes']); // cria a tabela de histórico de alterações em bancos antigos
 const servicos = {
   autenticacao: new AutenticacaoService(banco),
   estoque: new EstoqueService(banco),

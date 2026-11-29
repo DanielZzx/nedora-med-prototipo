@@ -57,21 +57,23 @@ h2 { font-family: var(--fonte-titulo); font-size: 20px; font-weight: normal; mar
 /* ---------- 3. Login e marca ---------- */
 .marca {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
 }
 
-.marca-icone { width: 40px; height: 40px; flex: none; }
-
-.marca-nome {
-  font-family: var(--fonte-titulo);
-  font-size: 22px;
-  color: var(--primaria);
-  line-height: 1.1;
-}
-
-.marca-nome small {
+.marca-logo {
   display: block;
+  width: 100%;
+  max-width: 280px;
+  height: auto;
+  border-radius: 8px;
+}
+
+/* No cartão branco, o fundo branco da imagem se mistura ao cartão */
+.caixa-login .marca-logo { mix-blend-mode: multiply; }
+
+.marca-legenda {
   font-family: var(--fonte-texto);
   font-size: 12px;
   letter-spacing: 0.12em;
@@ -121,9 +123,9 @@ h2 { font-family: var(--fonte-titulo); font-size: 20px; font-weight: normal; mar
   gap: 6px;
 }
 
-.menu .marca { padding: 4px 10px 22px; }
-.menu .marca-nome { color: #fff; }
-.menu .marca-nome small { color: #bfe0e6; }
+.menu .marca { padding: 2px 6px 20px; gap: 6px; }
+.menu .marca-logo { max-width: 220px; } /* logo sem fundo, clareada para o menu escuro */
+.menu .marca-legenda { color: #bfe0e6; }
 
 .item-menu {
   display: block;
@@ -242,6 +244,43 @@ h2 { font-family: var(--fonte-titulo); font-size: 20px; font-weight: normal; mar
 
 /* ---------- 7. Formulários e botões ---------- */
 .formulario { display: grid; gap: 14px; }
+
+/* Cadastro de item: campos de texto mais estreitos que a largura do cartão */
+.formulario-item input:not([type="checkbox"]),
+.formulario-item select { max-width: 340px; }
+
+.formulario-item input[type="number"] { max-width: 140px; }
+
+/* Checkbox "termolábil": pequeno e na mesma linha do texto */
+.linha-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.linha-check input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--primaria);
+}
+
+/* Bloco de prescrição: aparece só quando o item escolhido é medicamento */
+.prescricao {
+  display: grid;
+  gap: 12px;
+  border: 1px solid var(--borda);
+  border-left: 5px solid var(--destaque);
+  border-radius: var(--raio);
+  background: var(--fundo);
+  padding: 14px;
+  margin: 0;
+}
+
+.prescricao legend { font-weight: bold; padding: 0 6px; }
+.prescricao .nota { margin: 0; }
 
 label {
   display: flex;
@@ -415,23 +454,101 @@ textarea:focus-visible {
 .sugestao .trecho { overflow-wrap: anywhere; font-style: italic; }
 .sugestao .botao { justify-self: start; margin-top: 4px; }
 
-/* ---------- 9. Celular ---------- */
+/* ---------- 9. Celular e telas estreitas ---------- */
 @media (max-width: 800px) {
   .layout { flex-direction: column; }
 
   .menu {
     width: 100%;
-    flex-direction: row;
-    flex-wrap: wrap;
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px 12px 10px;
   }
 
-  .menu .marca { width: 100%; padding-bottom: 8px; }
+  .menu .marca { padding: 0 4px 8px; }
 
-  #menu-telas { display: flex; flex-wrap: wrap; gap: 4px; width: 100%; }
+  #menu-telas {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); /* todos os atalhos visíveis, em blocos */
+    gap: 6px;
+    width: 100%;
+  }
 
-  .item-menu { width: auto; flex: 1 1 auto; text-align: center; }
-  .item-menu.sair { margin-top: 0; }
+  .item-menu {
+    width: 100%;
+    min-height: 42px;
+    padding: 8px 10px;
+    font-size: 14px;
+    line-height: 1.2;
+    white-space: normal; /* o nome pode quebrar em duas linhas */
+    text-align: center;
+  }
 
-  .conteudo { padding: 20px 16px; }
+  .item-menu.sair {
+    margin-top: 2px;
+    align-self: flex-end;
+    width: auto;
+    min-height: 36px;
+    padding: 4px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.3);
+    color: #ffd3cf;
+  }
+
+  .conteudo { padding: 18px 14px 28px; }
+  .cabecalho { margin-bottom: 16px; }
+  h1 { font-size: 24px; }
+  .caixa { padding: 16px; }
   .caixa-login { padding: 24px; }
+  .chip { max-width: 100%; }
+}
+
+/* Em telas pequenas, cada linha da tabela vira um cartão com os rótulos */
+@media (max-width: 640px) {
+  .tabela-area { overflow: visible; } /* sem rolagem lateral: a tabela se reorganiza */
+
+  .tabela { font-size: 15px; }
+  .tabela thead { display: none; } /* o rótulo de cada célula substitui o cabeçalho */
+
+  .tabela,
+  .tabela tbody,
+  .tabela tr,
+  .tabela td { display: block; width: 100%; }
+
+  .tabela tr {
+    border: 1px solid var(--borda);
+    border-radius: 10px;
+    background: var(--superficie);
+    margin-bottom: 10px;
+    overflow: hidden;
+  }
+
+  .tabela td {
+    display: grid;
+    grid-template-columns: minmax(96px, 38%) 1fr;
+    gap: 10px;
+    align-items: center;
+    padding: 9px 12px;
+    border-bottom: 1px solid #ece7de;
+  }
+
+  .tabela tr td:last-child { border-bottom: none; }
+
+  .tabela td::before {
+    content: attr(data-rotulo); /* nome da coluna vindo do criarTabela */
+    font-size: 12px;
+    font-weight: bold;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--texto-suave);
+  }
+
+  .tabela td.vazio {
+    display: block;
+    padding: 20px 12px;
+    text-align: center;
+  }
+
+  .tabela td.vazio::before { content: none; }
+
+  .tabela .botoes { justify-content: flex-start; }
 }

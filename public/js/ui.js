@@ -35,8 +35,9 @@ export function criarTabela(colunas, linhas) {
 
   linhas.forEach(valores => { // para cada linha de dados...
     const linha = document.createElement('tr'); // cria a linha
-    valores.forEach(valor => { // para cada valor da linha...
+    valores.forEach((valor, indice) => { // para cada valor da linha...
       const celula = document.createElement('td'); // cria a célula
+      celula.dataset.rotulo = colunas[indice] || ''; // rótulo mostrado quando a tabela vira cartão no celular
       if (valor instanceof Node) celula.appendChild(valor); // se for elemento (etiqueta, botão), coloca dentro
       else celula.textContent = valor ?? '—'; // se for texto, coloca; vazio vira traço
       linha.appendChild(celula); // coloca a célula na linha
@@ -90,7 +91,7 @@ export function criarCaixa(titulo) {
 
 // Abre um diálogo nativo para pedir um motivo (ou só confirmar) e executar uma ação após a confirmação.
 // Devolve true quando a ação termina com sucesso e false quando o usuário cancela.
-export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao = 'Confirmar', aviso = 'Esta ação não pode ser desfeita.', exigirMotivo = true, exigirSenha = false, rotuloSenha = 'Senha do Administrador', aoConfirmar }) {
+export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao = 'Confirmar', aviso = 'Esta ação não pode ser desfeita.', exigirMotivo = true, motivoAoDivergir = false, exigirSenha = false, rotuloSenha = 'Senha do Administrador', exigirQuantidade = false, rotuloQuantidade = 'Quantidade', valorQuantidade = '', minimoQuantidade = 0, maximoQuantidade = null, camposExtras = [], aoConfirmar }) {
   return new Promise(resolver => { // a promessa termina quando o diálogo fechar
     const dialogo = criarElemento('dialog', 'dialogo'); // elemento nativo de diálogo
     dialogo.setAttribute('aria-label', titulo); // nome acessível do diálogo
@@ -113,14 +114,15 @@ export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao
     formulario.appendChild(erro); // coloca a área de erro no formulário
 
     let campo = null; // campo de motivo; fica nulo quando a ação só precisa de confirmação
-    if (exigirMotivo) { // só pede o motivo quando a ação exige
-      const rotuloCampo = criarElemento('label', '', rotulo); // rótulo do campo de motivo
+    let rotuloCampo = null; // rótulo do motivo; escondido quando só aparece em divergência
+    if (exigirMotivo || motivoAoDivergir) { // pede o motivo quando a ação exige ou quando há divergência
+      rotuloCampo = criarElemento('label', '', rotulo); // rótulo do campo de motivo
       campo = criarElemento('textarea'); // campo de texto livre
-      campo.required = true; // motivo obrigatório
+      campo.required = !motivoAoDivergir; // obrigatório, exceto no modo divergência
       campo.rows = 3; // altura inicial confortável
       campo.placeholder = 'Descreva o que aconteceu'; // dica dentro do campo
       rotuloCampo.appendChild(campo); // coloca o campo dentro do rótulo
-      formulario.appendChild(rotuloCampo); // coloca o campo no formulário
+      if (!motivoAoDivergir) formulario.appendChild(rotuloCampo); // no modo divergência, entra depois da quantidade
     }
 
     let campoSenha = null; // campo de senha; fica nulo quando a ação não pede senha
@@ -134,16 +136,69 @@ export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao
       formulario.appendChild(rotuloCampoSenha); // coloca o campo no formulário
     }
 
+    let campoQuantidade = null; // campo de quantidade; fica nulo quando a ação não pede
+    if (exigirQuantidade) { // só pede quantidade quando a ação exige
+      const rotuloCampoQuantidade = criarElemento('label', '', rotuloQuantidade); // rótulo do campo
+      campoQuantidade = criarElemento('input'); // campo numérico
+      campoQuantidade.type = 'number'; // aceita só números
+      campoQuantidade.min = String(minimoQuantidade); // limite inferior
+      if (maximoQuantidade !== null) campoQuantidade.max = String(maximoQuantidade); // limite superior, quando houver
+      campoQuantidade.value = String(valorQuantidade); // valor inicial sugerido
+      campoQuantidade.required = true; // quantidade obrigatória
+      rotuloCampoQuantidade.appendChild(campoQuantidade); // coloca o campo dentro do rótulo
+      formulario.appendChild(rotuloCampoQuantidade); // coloca o rótulo no formulário
+    }
+
+    // No modo divergência, o motivo entra depois da quantidade e só aparece se a quantidade mudar
+    function motivoDivergente() { // diz se a quantidade digitada difere da solicitada
+      if (!motivoAoDivergir || !campoQuantidade) return false; // sem quantidade, não há divergência
+      return campoQuantidade.value !== '' && Number(campoQuantidade.value) !== Number(valorQuantidade); // difere do solicitado
+    }
+
+    function atualizarMotivoDivergente() { // mostra e exige o motivo só quando há divergência
+      if (!motivoAoDivergir || !campo || !rotuloCampo) return; // só vale no modo divergência
+      const divergente = motivoDivergente(); // a quantidade conferida mudou?
+      rotuloCampo.hidden = !divergente; // esconde na confirmação normal
+      campo.required = divergente; // pede explicação só quando diverge
+      if (!divergente) campo.value = ''; // limpa a explicação ao voltar para a quantidade certa
+    }
+
+    if (motivoAoDivergir && rotuloCampo) formulario.appendChild(rotuloCampo); // motivo abaixo da quantidade
+
+    const camposExtra = []; // campos adicionais pedidos pelo chamador (ex.: dose, via, frequência)
+    camposExtras.forEach(extra => { // para cada campo adicional...
+      const rotuloExtra = criarElemento('label', '', extra.rotulo); // rótulo do campo
+      const entrada = criarElemento('input'); // campo de texto
+      entrada.type = extra.tipo || 'text'; // tipo informado, texto por padrão
+      if (extra.placeholder) entrada.placeholder = extra.placeholder; // dica dentro do campo
+      if (extra.valor !== undefined) entrada.value = extra.valor; // valor inicial, quando houver
+      entrada.required = Boolean(extra.obrigatorio); // obrigatório, quando pedido
+      if (extra.min !== undefined) entrada.min = String(extra.min); // limite inferior numérico
+      if (extra.max !== undefined) entrada.max = String(extra.max); // limite superior numérico
+      rotuloExtra.appendChild(entrada); // coloca o campo dentro do rótulo
+      formulario.appendChild(rotuloExtra); // coloca o rótulo no formulário
+      camposExtra.push({ definicao: extra, elemento: entrada }); // guarda para ler depois
+      entrada.addEventListener('input', aoDigitar); // libera o botão ao digitar
+    });
+
     const acoes = criarElemento('div', 'botoes dialogo-acoes'); // área dos botões
     const cancelar = criarElemento('button', 'botao pequeno secundario', 'Cancelar'); // botão cancelar
     cancelar.type = 'button'; // não envia o formulário
     const confirmar = criarElemento('button', 'botao pequeno', textoBotao); // botão confirmar
     confirmar.type = 'submit'; // envia o formulário
     function camposPreenchidos() { // diz se os campos obrigatórios já foram preenchidos
-      const motivoOk = !exigirMotivo || (campo && campo.value.trim() !== ''); // motivo, quando obrigatório
+      const motivoOk = motivoAoDivergir // no modo divergência, só exige o motivo quando a quantidade difere
+        ? (!motivoDivergente() || (campo && campo.value.trim() !== ''))
+        : (!exigirMotivo || (campo && campo.value.trim() !== '')); // motivo, quando obrigatório
       const senhaOk = !exigirSenha || (campoSenha && campoSenha.value !== ''); // senha, quando obrigatória
-      return motivoOk && senhaOk; // só libera quando tudo estiver preenchido
+      const quantidadeOk = !exigirQuantidade || (campoQuantidade && campoQuantidade.value !== '' && // quantidade, quando obrigatória
+        Number(campoQuantidade.value) >= minimoQuantidade && // respeita o mínimo
+        (maximoQuantidade === null || Number(campoQuantidade.value) <= maximoQuantidade)); // e o máximo, quando houver
+      const extrasOk = camposExtra.every(({ definicao, elemento }) => // campos adicionais obrigatórios
+        !definicao.obrigatorio || elemento.value.trim() !== ''); // precisam estar preenchidos
+      return motivoOk && senhaOk && quantidadeOk && extrasOk; // só libera quando tudo estiver preenchido
     }
+    atualizarMotivoDivergente(); // esconde o motivo enquanto a quantidade estiver certa
     confirmar.disabled = !camposPreenchidos(); // começa bloqueado se houver campo obrigatório vazio
     acoes.append(cancelar, confirmar); // junta os botões
     formulario.appendChild(acoes); // coloca os botões no formulário
@@ -160,11 +215,18 @@ export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao
     }
 
     function aoDigitar() { // a cada alteração nos campos...
+      atualizarMotivoDivergente(); // mostra o motivo quando a quantidade divergir
       confirmar.disabled = !camposPreenchidos(); // libera o botão quando os obrigatórios estiverem preenchidos
       erro.hidden = true; // esconde o erro antigo
     }
     if (campo) campo.addEventListener('input', aoDigitar); // alteração no motivo
     if (campoSenha) campoSenha.addEventListener('input', aoDigitar); // alteração na senha
+    if (campoQuantidade) campoQuantidade.addEventListener('input', aoDigitar); // alteração na quantidade
+
+    function campoDeFoco() { // primeiro campo que faz sentido receber o foco
+      if (motivoAoDivergir) return campoQuantidade || camposExtra[0]?.elemento || campo; // quantidade vem antes do motivo
+      return campo || campoSenha || campoQuantidade || camposExtra[0]?.elemento; // ordem normal das ações
+    }
 
     cancelar.addEventListener('click', () => { // ao clicar em cancelar...
       if (!enviando) fechar(false); // fecha sem enviar
@@ -174,12 +236,15 @@ export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao
       evento.preventDefault(); // impede o envio padrão do formulário
       const motivo = campo ? campo.value.trim() : ''; // lê o motivo sem espaços nas pontas
       const senha = campoSenha ? campoSenha.value : ''; // lê a senha, quando houver
+      const quantidade = campoQuantidade ? campoQuantidade.value : ''; // lê a quantidade, quando houver
+      const extras = Object.fromEntries(camposExtra.map(({ definicao, elemento }) => // lê os campos adicionais
+        [definicao.nome, elemento.value.trim()])); // um valor por campo
       if (!camposPreenchidos() || enviando) return; // campos obrigatórios vazios ou já enviando: não faz nada
       enviando = true; // marca o envio em andamento
       confirmar.disabled = true; // evita clique duplo
       cancelar.disabled = true; // evita cancelar durante o envio
       try {
-        await aoConfirmar(motivo, senha); // executa a ação passada pelo chamador
+        await aoConfirmar(motivo, senha, quantidade, extras); // executa a ação passada pelo chamador
         fechar(true); // ação concluída: fecha com sucesso
       } catch (falha) {
         erro.textContent = falha?.message || 'Erro ao concluir a ação.'; // mostra a mensagem do servidor
@@ -187,7 +252,7 @@ export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao
         enviando = false; // libera um novo envio
         confirmar.disabled = false; // reabilita o botão confirmar
         cancelar.disabled = false; // reabilita o botão cancelar
-        (campo || campoSenha)?.focus(); // devolve o foco ao primeiro campo, se houver
+        campoDeFoco()?.focus(); // devolve o foco ao primeiro campo
       }
     });
 
@@ -202,6 +267,15 @@ export function pedirMotivo({ titulo, linhas = [], rotulo = 'Motivo', textoBotao
 
     document.body.appendChild(dialogo); // coloca o diálogo na página
     dialogo.showModal(); // abre como modal
-    (campo || campoSenha)?.focus(); // foco inicial no primeiro campo, se houver
+    campoDeFoco()?.focus(); // foco inicial no primeiro campo
   });
+}
+
+// Deixa o texto em minúsculas e sem acentos, para buscas que ignoram acentuação
+export function normalizarTexto(valor) {
+  return String(valor || '')
+    .normalize('NFD') // separa letra e acento
+    .replace(/\p{Diacritic}/gu, '') // remove os acentos
+    .toLowerCase() // tudo em minúsculas
+    .trim(); // tira espaços das pontas
 }
